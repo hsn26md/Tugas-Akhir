@@ -10,6 +10,7 @@ Bagian pengujian diisi bertahap mengikuti docs/plan.md:
 import math
 import unittest
 
+from app import create_app, create_snippet, highlight_snippet
 from build_index import (
     build_inverted_index,
     compute_idf,
@@ -305,6 +306,96 @@ class TestPreprocessing(unittest.TestCase):
         second = stem_tokens(["running", "happiness", "loved", "running"])
         self.assertEqual(first, second)
         self.assertEqual(first, ["run", "happi", "love", "run"])
+
+
+class TestWebApp(unittest.TestCase):
+    """Menguji route Flask, semua state halaman, cuplikan, dan keamanan highlight."""
+
+    def setUp(self):
+        mini_docs = [
+            {
+                "artist": "Artist A",
+                "song": "Broken Song",
+                "lyrics": "Intro line one two three. My broken heart is crying tonight in the rain.",
+            },
+            {
+                "artist": "Artist B",
+                "song": "XSS Safety Test",
+                "lyrics": "Love <script>alert(1)</script> forever and loving you",
+            },
+        ]
+        tokenized = [preprocess(doc["lyrics"]) for doc in mini_docs]
+        built = build_inverted_index(tokenized, num_docs=len(mini_docs), min_df=1)
+        self.engine = SearchEngine(
+            {
+                "inverted_index": built["inverted_index"],
+                "idf": built["idf"],
+                "doc_norms": built["doc_norms"],
+                "num_docs": built["num_docs"],
+                "artists": [d["artist"] for d in mini_docs],
+                "songs": [d["song"] for d in mini_docs],
+                "lyrics": [d["lyrics"] for d in mini_docs],
+            }
+        )
+        self.app = create_app(engine=self.engine)
+        self.client = self.app.test_client()
+
+    def test_home_page(self):
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn("LyricSearch", html)
+        self.assertIn("2 lagu", html)
+        self.assertIn('method="get"', html)
+
+    def test_empty_query_redirects_to_home(self):
+        resp = self.client.get("/search?q=+++")
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(resp.headers["Location"].endswith("/"))
+
+    def test_normal_search_and_highlight(self):
+        resp = self.client.get("/search?q=broken+heart")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn("Broken Song", html)
+        self.assertIn("Artist A", html)
+        self.assertIn("Sekitar 1 hasil", html)
+        self.assertIn("Relevansi", html)
+        self.assertIn("<mark>broken</mark>", html)
+        self.assertIn("<mark>heart</mark>", html)
+
+    def test_stopwords_only_state(self):
+        resp = self.client.get("/search?q=the+and+is")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn("Kata yang kamu masukkan terlalu umum", html)
+
+    def test_no_results_and_xss_escape_in_query(self):
+        resp = self.client.get("/search?q=%3Cscript%3Ealert(1)%3C/script%3E")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        # Tag script mentah dari query tidak boleh muncul sebagai HTML aktif
+        self.assertNotIn("<script>alert(1)</script>", html)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
+
+    def test_highlight_escapes_html_before_mark(self):
+        # Memastikan highlight aman terhadap XSS pada teks lirik
+        snippet = create_snippet("Love <script>alert(1)</script> loving", ["love", "script"])
+        highlighted = str(highlight_snippet(snippet, ["love", "script"]))
+        self.assertNotIn("<script>", highlighted)
+        self.assertIn("&lt;<mark>script</mark>&gt;", highlighted)
+        self.assertIn("<mark>Love</mark>", highlighted)
+        self.assertIn("<mark>loving</mark>", highlighted)
+
+    def test_missing_index_shows_error_page(self):
+        missing_app = create_app(index_path="data/file_yang_tidak_ada.pkl")
+        client = missing_app.test_client()
+        for path in ("/", "/search?q=love"):
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 503)
+            html = resp.get_data(as_text=True)
+            self.assertIn("Indeks belum dibuat", html)
+            self.assertIn("python build_index.py", html)
 
 
 if __name__ == "__main__":

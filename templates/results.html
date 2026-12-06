@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}{{ query }} — LyricSearch{% endblock %}
+{% block body_class %}page-results{% endblock %}
+
+{% block content %}
+<header class="navbar glass-surface">
+  <div class="navbar-inner">
+    <a href="{{ url_for('home') }}" class="logo logo-navbar">LyricSearch</a>
+
+    <form
+      action="{{ url_for('search_page') }}"
+      method="get"
+      class="search-box search-box-navbar"
+      role="search"
+      data-search-form
+    >
+      <span class="search-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+        </svg>
+      </span>
+      <input
+        type="search"
+        name="q"
+        value="{{ query }}"
+        class="search-input"
+        placeholder="Cari potongan lirik lagu..."
+        aria-label="Cari potongan lirik lagu"
+        maxlength="{{ max_query_length }}"
+        autocomplete="off"
+        required
+      >
+      <button type="submit" class="search-button" data-search-button>Cari</button>
+    </form>
+  </div>
+</header>
+
+<main class="results-main">
+  {% if status == "ok" %}
+    <p class="results-meta">
+      Sekitar {{ total_matches_formatted }} hasil ({{ elapsed_formatted }} detik)
+    </p>
+
+    <section class="results-list" aria-label="Daftar hasil pencarian">
+      {% for item in results %}
+      <article class="result-card glass-surface">
+        <h2 class="result-title">{{ item.title }}</h2>
+        <p class="result-artist">{{ item.artist }}</p>
+        <p class="result-snippet">{{ item.snippet_html }}</p>
+        <div class="score-row" aria-label="Skor relevansi {{ item.score_text }}">
+          <span class="score-label">Relevansi</span>
+          <span class="score-value">{{ item.score_text }}</span>
+          <div class="score-bar-track" aria-hidden="true">
+            <div class="score-bar-fill" style="width: {{ item.bar_width_pct }}%;"></div>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </section>
+
+  {% elif status == "stopwords_only" %}
+    <section class="message-box glass-surface" role="status">
+      <p class="message-title">Kata yang kamu masukkan terlalu umum. Coba tambahkan kata lain.</p>
+    </section>
+
+  {% else %}
+    <section class="message-box glass-surface" role="status">
+      <p class="message-title">Tidak ada lagu yang cocok dengan '{{ query }}'.</p>
+      <p class="message-hint">Coba kata kunci lain, atau gunakan kata yang lebih umum.</p>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

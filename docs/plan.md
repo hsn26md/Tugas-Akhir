@@ -53,13 +53,13 @@ Awal tiap sesi baru, bilang ke AI:
 **Selesai kalau:** semua tes lulus dan hasil di terminal masuk akal (judul/lirik berisi kata yang dicari).
 
 ## Tahap 5: Halaman Web
-- [ ] `app.py` Flask: route `/` dan `/search`, index dimuat sekali saat start, `use_reloader=False`
-- [ ] `templates/` (base, home, results, error) dan `static/style.css` sesuai `docs/design.md`
-- [ ] Kartu hasil: judul, artis, cuplikan (sekitar `SNIPPET_LENGTH` karakter di sekitar kata cocok), skor 3 desimal dengan bar
-- [ ] Jumlah hasil dan waktu pencarian
-- [ ] State: hasil kosong, query kosong, query hanya stopword, index belum dibuat, tombol loading
-- [ ] Tampilan HP
-- [ ] (Bonus kecil, setelah semua di atas beres) highlight kata kunci di cuplikan, dengan escape yang aman
+- [x] `app.py` Flask: route `/` dan `/search`, index dimuat sekali saat start, `use_reloader=False`
+- [x] `templates/` (base, home, results, error) dan `static/style.css` sesuai `docs/design.md`
+- [x] Kartu hasil: judul, artis, cuplikan (sekitar `SNIPPET_LENGTH` karakter di sekitar kata cocok), skor 3 desimal dengan bar
+- [x] Jumlah hasil dan waktu pencarian
+- [x] State: hasil kosong, query kosong, query hanya stopword, index belum dibuat, tombol loading
+- [x] Tampilan HP
+- [x] (Bonus kecil, setelah semua di atas beres) highlight kata kunci di cuplikan, dengan escape yang aman
 
 **Selesai kalau:** mengetik query di browser menampilkan 10 hasil terurut dengan skor, dan tampilan rapi di desktop dan HP.
 
