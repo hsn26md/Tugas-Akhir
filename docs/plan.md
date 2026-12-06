@@ -18,11 +18,11 @@ Awal tiap sesi baru, bilang ke AI:
 **Selesai kalau:** `import flask, nltk` tidak error dan stopword bahasa Inggris bisa dimuat.
 
 ## Tahap 1: Memuat dan Membersihkan Data
-- [ ] Fungsi membaca CSV (pakai modul `csv`, bukan pandas) di `build_index.py`
-- [ ] Buang baris dengan lirik kosong dan baris dengan lirik yang sama persis
-- [ ] Hormati `MAX_DOCS` (None = semua)
-- [ ] Cetak ringkasan: jumlah baris awal, jumlah setelah dibersihkan, 3 contoh lagu
-- [ ] Periksa apakah lirik di CSV utuh (tidak terpotong "...")
+- [x] Fungsi membaca CSV (pakai modul `csv`, bukan pandas) di `build_index.py`
+- [x] Buang baris dengan lirik kosong dan baris dengan lirik yang sama persis
+- [x] Hormati `MAX_DOCS` (None = semua)
+- [x] Cetak ringkasan: jumlah baris awal, jumlah setelah dibersihkan, 3 contoh lagu
+- [x] Periksa apakah lirik di CSV utuh (tidak terpotong "...")
 
 **Selesai kalau:** ringkasan tampil dan lirik terlihat utuh. Kalau lirik terpotong, berhenti dan tanya user.
 
