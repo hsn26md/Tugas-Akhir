@@ -27,10 +27,10 @@ Awal tiap sesi baru, bilang ke AI:
 **Selesai kalau:** ringkasan tampil dan lirik terlihat utuh. Kalau lirik terpotong, berhenti dan tanya user.
 
 ## Tahap 2: Preprocessing
-- [ ] `preprocessing.py` dengan fungsi per tahap: case folding, cleaning, tokenisasi, stopword removal, stemming (dengan cache)
-- [ ] Satu fungsi gabungan `preprocess(teks)` yang mengembalikan daftar token (dipakai untuk lirik **dan** query)
-- [ ] Skrip kecil atau tes yang menampilkan hasil tiap tahap pada satu lirik, supaya terlihat perubahannya (seperti di tutorial dosen)
-- [ ] Ukur waktu preprocessing pada 1.000 lagu dan perkirakan total waktu untuk seluruh dataset
+- [x] `preprocessing.py` dengan fungsi per tahap: case folding, cleaning, tokenisasi, stopword removal, stemming (dengan cache)
+- [x] Satu fungsi gabungan `preprocess(teks)` yang mengembalikan daftar token (dipakai untuk lirik **dan** query)
+- [x] Skrip kecil atau tes yang menampilkan hasil tiap tahap pada satu lirik, supaya terlihat perubahannya (seperti di tutorial dosen)
+- [x] Ukur waktu preprocessing pada 1.000 lagu dan perkirakan total waktu untuk seluruh dataset
 
 **Selesai kalau:** contoh kalimat menghasilkan token yang benar dan perkiraan waktu total diketahui.
 
