@@ -17,6 +17,7 @@ from build_index import (
     compute_tfidf,
     compute_vector_norm,
 )
+import config
 from preprocessing import (
     case_fold,
     clean_text,
@@ -25,6 +26,13 @@ from preprocessing import (
     remove_stopwords,
     stem_tokens,
     tokenize,
+)
+from search_engine import (
+    SearchEngine,
+    compute_cosine_between_vectors,
+    compute_cosine_similarity,
+    compute_dot_product,
+    rank_documents,
 )
 
 
@@ -144,6 +152,108 @@ class TestTFIDF(unittest.TestCase):
         self.assertEqual(res["doc_norms"][0], 0.0)
         self.assertGreater(res["doc_norms"][1], 0.0)
         self.assertEqual(compute_tf(0, 0), 0.0)
+
+
+class TestCosine(unittest.TestCase):
+    """Tes 2 (PRD bagian 9): Angka Cosine dari slide 'Latihan Cosine' & urutan peringkat."""
+
+    def test_slide_cosine_values_and_ranking(self):
+        # Vektor (cerita, kancil, buaya), Q = (2, 1, 2), ||Q|| = 3
+        query_vec = (2, 1, 2)
+        self.assertAlmostEqual(compute_vector_norm(query_vec), 3.0, delta=1e-6)
+
+        # Dokumen dari tabel Tes 2 di PRD bagian 9:
+        # (doc_id, vektor, ||D||, Q.D, cosine)
+        # Catatan: D3 adalah 11/15 = 0.733 (memperbaiki salah ketik 0.773 di slide)
+        slide_cases = [
+            (0, (1, 2, 2), 3.0, 8.0, 0.889),   # D1
+            (1, (4, 2, 4), 6.0, 18.0, 1.000),  # D2
+            (2, (0, 3, 4), 5.0, 11.0, 0.733),  # D3
+            (3, (6, 0, 0), 6.0, 12.0, 0.667),  # D4
+        ]
+
+        scored_docs = []
+        for doc_id, vec, expected_norm, expected_dot, expected_cos in slide_cases:
+            self.assertAlmostEqual(compute_vector_norm(vec), expected_norm, delta=1e-6)
+            self.assertAlmostEqual(compute_dot_product(query_vec, vec), expected_dot, delta=1e-6)
+
+            cos_score = compute_cosine_between_vectors(query_vec, vec)
+            self.assertAlmostEqual(cos_score, expected_cos, delta=0.001)
+            scored_docs.append((doc_id, cos_score))
+
+        # Urutan peringkat yang benar: D2 (1), D1 (0), D3 (2), D4 (3)
+        ranked = rank_documents(scored_docs, top_k=4)
+        ranked_ids = [doc_id for doc_id, _ in ranked]
+        self.assertEqual(ranked_ids, [1, 0, 2, 3])
+
+    def test_ranking_tie_breaker_by_doc_id_ascending(self):
+        # Jika skor sama persis, id lagu yang lebih kecil harus berada di atas
+        scores = [(5, 0.5), (2, 0.9), (1, 0.5), (8, 0.5), (3, 0.9)]
+        ranked = rank_documents(scores, top_k=5)
+        self.assertEqual(ranked, [(2, 0.9), (3, 0.9), (1, 0.5), (5, 0.5), (8, 0.5)])
+
+    def test_zero_norm_returns_zero_without_error(self):
+        self.assertEqual(compute_cosine_similarity(10.0, 0.0, 5.0), 0.0)
+        self.assertEqual(compute_cosine_similarity(10.0, 5.0, 0.0), 0.0)
+        self.assertEqual(compute_cosine_between_vectors((0, 0, 0), (1, 2, 3)), 0.0)
+
+    def test_search_engine_end_to_end_and_edge_cases(self):
+        # Bangun indeks mini di memori untuk menguji alur online SearchEngine
+        mini_docs = [
+            {"artist": "Artist A", "song": "Broken Song", "lyrics": "My broken heart is crying tonight"},
+            {"artist": "Artist B", "song": "Love Forever", "lyrics": "Love love sweet love forever"},
+            {"artist": "Artist C", "song": "Heart Beat", "lyrics": "Broken wings broken heart broken dreams"},
+            {"artist": "Artist D", "song": "Only Stopwords", "lyrics": "the and is of to"},
+        ]
+        tokenized = [preprocess(doc["lyrics"]) for doc in mini_docs]
+        built = build_inverted_index(tokenized, num_docs=len(mini_docs), min_df=1)
+        index_payload = {
+            "inverted_index": built["inverted_index"],
+            "idf": built["idf"],
+            "doc_norms": built["doc_norms"],
+            "num_docs": built["num_docs"],
+            "artists": [d["artist"] for d in mini_docs],
+            "songs": [d["song"] for d in mini_docs],
+            "lyrics": [d["lyrics"] for d in mini_docs],
+        }
+        engine = SearchEngine(index_payload)
+
+        # 1. Query normal: harus mengembalikan lagu yang cocok dengan skor menurun
+        res = engine.search("broken heart", top_k=10)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["total_matches"], 2)
+        self.assertEqual(len(res["results"]), 2)
+        self.assertGreaterEqual(res["results"][0]["score"], res["results"][1]["score"])
+        returned_ids = {item["id"] for item in res["results"]}
+        self.assertEqual(returned_ids, {0, 2})
+        self.assertIn("title", res["results"][0])
+        self.assertIn("artist", res["results"][0])
+        self.assertIn("lyrics", res["results"][0])
+        self.assertGreaterEqual(res["elapsed_time"], 0.0)
+
+        # 2. Query kosong / hanya spasi
+        empty_res = engine.search("    ")
+        self.assertEqual(empty_res["status"], "empty_query")
+        self.assertEqual(empty_res["results"], [])
+        self.assertEqual(empty_res["total_matches"], 0)
+
+        # 3. Query semua stopword
+        sw_res = engine.search("the and is of")
+        self.assertEqual(sw_res["status"], "stopwords_only")
+        self.assertEqual(sw_res["results"], [])
+        self.assertEqual(sw_res["total_matches"], 0)
+
+        # 4. Query dengan kata yang tidak ada di index
+        unknown_res = engine.search("xylophone supernova")
+        self.assertEqual(unknown_res["status"], "no_results")
+        self.assertEqual(unknown_res["results"], [])
+        self.assertEqual(unknown_res["total_matches"], 0)
+
+        # 5. Query lebih panjang dari MAX_QUERY_LENGTH dipotong
+        long_query = "love " * 100
+        long_res = engine.search(long_query)
+        self.assertEqual(len(long_res["query"]), config.MAX_QUERY_LENGTH)
+        self.assertEqual(long_res["status"], "ok")
 
 
 class TestPreprocessing(unittest.TestCase):

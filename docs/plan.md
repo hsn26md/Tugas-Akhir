@@ -44,11 +44,11 @@ Awal tiap sesi baru, bilang ke AI:
 **Selesai kalau:** `python build_index.py` selesai tanpa error dan tes TF-IDF lulus.
 
 ## Tahap 4: Pencarian dan Cosine Similarity
-- [ ] `search_engine.py`: muat index sekali, fungsi `search(query, top_k)` mengikuti alur online di PRD bagian 5
-- [ ] Hasil berisi: id, judul, artis, lirik, skor; juga jumlah lagu yang cocok dan waktu pencarian
-- [ ] Tangani query kosong, query semua stopword, dan kata yang tidak ada di index
-- [ ] Tes cosine (Tes 2 di PRD bagian 9, ingat D3 = 0.733) dan tes urutan peringkat
-- [ ] Uji lewat terminal pada beberapa query (misalnya "love", "broken heart", satu kata unik) dan periksa bahwa skor menurun
+- [x] `search_engine.py`: muat index sekali, fungsi `search(query, top_k)` mengikuti alur online di PRD bagian 5
+- [x] Hasil berisi: id, judul, artis, lirik, skor; juga jumlah lagu yang cocok dan waktu pencarian
+- [x] Tangani query kosong, query semua stopword, dan kata yang tidak ada di index
+- [x] Tes cosine (Tes 2 di PRD bagian 9, ingat D3 = 0.733) dan tes urutan peringkat
+- [x] Uji lewat terminal pada beberapa query (misalnya "love", "broken heart", satu kata unik) dan periksa bahwa skor menurun
 
 **Selesai kalau:** semua tes lulus dan hasil di terminal masuk akal (judul/lirik berisi kata yang dicari).
 
