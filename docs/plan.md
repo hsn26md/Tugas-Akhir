@@ -35,11 +35,11 @@ Awal tiap sesi baru, bilang ke AI:
 **Selesai kalau:** contoh kalimat menghasilkan token yang benar dan perkiraan waktu total diketahui.
 
 ## Tahap 3: Index dan Bobot TF-IDF
-- [ ] Hitung TF, df, IDF (`log10((1+N)/(1+df))`), bobot TF x IDF, dan `||d||` setiap lagu sesuai PRD bagian 6
-- [ ] Bangun inverted index dengan struktur hemat memori
-- [ ] Simpan ke `data/index.pkl` (index, `||d||`, N, artis, judul, lirik)
-- [ ] Cetak ringkasan: jumlah lagu, jumlah kata unik, jumlah entri index, waktu, ukuran file
-- [ ] `tests/test_formulas.py` bagian TF-IDF (Tes 1 di PRD bagian 9)
+- [x] Hitung TF, df, IDF (`log10((1+N)/(1+df))`), bobot TF x IDF, dan `||d||` setiap lagu sesuai PRD bagian 6
+- [x] Bangun inverted index dengan struktur hemat memori
+- [x] Simpan ke `data/index.pkl` (index, `||d||`, N, artis, judul, lirik)
+- [x] Cetak ringkasan: jumlah lagu, jumlah kata unik, jumlah entri index, waktu, ukuran file
+- [x] `tests/test_formulas.py` bagian TF-IDF (Tes 1 di PRD bagian 9)
 
 **Selesai kalau:** `python build_index.py` selesai tanpa error dan tes TF-IDF lulus.
 

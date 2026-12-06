@@ -1,14 +1,25 @@
 """Skrip offline untuk membangun indeks pencarian LyricSearch.
 
-Tahap 1: Memuat dataset CSV, membersihkan baris kosong dan duplikat,
-serta memeriksa apakah lirik di dataset utuh (tidak terpotong).
+Alur offline (sesuai PRD bagian 5):
+1. Baca CSV, buang baris dengan lirik kosong dan lirik duplikat eksak.
+2. Preprocessing setiap lirik memakai preprocessing.preprocess().
+3. Hitung TF setiap kata di setiap lagu, serta df setiap kata di korpus.
+4. Hitung IDF = log10((1 + N) / (1 + df(t))) dan bobot TF-IDF = TF * IDF.
+5. Hitung panjang vektor ||d|| = akar(jumlah bobot^2) setiap lagu.
+6. Bangun inverted index hemat memori memakai array('I') dan array('f').
+7. Simpan seluruh indeks dan metadata ke data/index.pkl.
 """
 
+from array import array
+from collections import Counter
 import csv
+import math
 import os
+import pickle
+import time
 
 import config
-
+from preprocessing import preprocess
 
 _UNSET = object()
 
@@ -130,48 +141,236 @@ def check_lyrics_completeness(documents):
     }
 
 
-def print_dataset_summary(documents, stats, completeness_info, sample_count=3):
-    """Mencetak ringkasan pemuatan data dan contoh lagu ke terminal."""
-    print("=== Ringkasan Dataset LyricSearch ===")
-    print(f"Jumlah baris awal dibaca  : {stats['total_rows']:,}")
-    print(f"Dibuang (lirik kosong)    : {stats['empty_count']:,}")
-    print(f"Dibuang (lirik duplikat)  : {stats['duplicate_count']:,}")
-    print(f"Jumlah lagu bersih        : {stats['clean_count']:,}")
-    print()
+def compute_tf(term_freq, total_tokens):
+    """Menghitung Term Frequency (TF) suatu kata dalam satu dokumen.
 
-    ratio_pct = completeness_info["ends_with_ellipsis_ratio"] * 100
-    print("=== Pemeriksaan Keutuhan Lirik ===")
+    Rumus (slide dosen, PRD bagian 6):
+        TF(t, d) = f(t, d) / jumlah seluruh token di dokumen d
+    """
+    if total_tokens <= 0:
+        return 0.0
+    return term_freq / total_tokens
+
+
+def compute_idf(num_docs, doc_freq):
+    """Menghitung Inverse Document Frequency (IDF) suatu kata di korpus.
+
+    Rumus (slide dosen, PRD bagian 6):
+        IDF(t) = log10((1 + N) / (1 + df(t)))
+    Catatan: jika kata muncul di semua dokumen (df == N), IDF = log10(1) = 0.0.
+    """
+    return math.log10((1 + num_docs) / (1 + doc_freq))
+
+
+def compute_tfidf(tf, idf):
+    """Menghitung bobot TF-IDF suatu kata dalam dokumen.
+
+    Rumus (slide dosen, PRD bagian 6):
+        TFIDF(t, d) = TF(t, d) * IDF(t)
+    """
+    return tf * idf
+
+
+def compute_vector_norm(weights):
+    """Menghitung panjang vektor (Euclidean norm) suatu dokumen atau query.
+
+    Rumus (slide dosen, PRD bagian 6):
+        ||d|| = akar(jumlah bobot^2)
+    """
+    return math.sqrt(sum(weight * weight for weight in weights))
+
+
+def build_inverted_index(tokenized_docs, num_docs, min_df=None):
+    """Membangun inverted index, nilai IDF, dan panjang vektor ||d||.
+
+    Parameter:
+    - tokenized_docs: iterable yang menghasilkan daftar token (list[str]) per dokumen
+    - num_docs: jumlah seluruh dokumen N (sebelum penyaringan MIN_DF)
+    - min_df: minimal jumlah dokumen agar kata masuk index (default: config.MIN_DF)
+
+    Struktur hemat memori:
+    - inverted_index[term] = (array('I', doc_ids), array('f', weights))
+      Memakai 4 byte int + 4 byte float per entri (jauh lebih kecil dari list of tuple).
+    - doc_norms = array('d') berisi ||d|| untuk setiap doc_id 0..N-1.
+
+    Mengembalikan dict berisi:
+    - inverted_index, idf, doc_norms, num_docs, total_postings, filtered_terms
+    """
+    if min_df is None:
+        min_df = config.MIN_DF
+
+    # Pass 1: kumpulkan pasangan (doc_id, tf) sementara per kata.
+    # Jumlah entri pada temp_ids[term] otomatis sama dengan df(term).
+    temp_ids = {}
+    temp_tfs = {}
+
+    for doc_id, tokens in enumerate(tokenized_docs):
+        total_tokens = len(tokens)
+        # Lagu dengan 0 token setelah preprocessing dilewati (||d|| tetap 0.0)
+        if total_tokens == 0:
+            continue
+
+        term_counts = Counter(tokens)
+        for term, freq in term_counts.items():
+            # TF selalu dibagi total_tokens sebelum penyaringan MIN_DF (PRD bagian 6)
+            tf_val = compute_tf(freq, total_tokens)
+            ids_arr = temp_ids.get(term)
+            if ids_arr is None:
+                ids_arr = array("I")
+                tfs_arr = array("f")
+                temp_ids[term] = ids_arr
+                temp_tfs[term] = tfs_arr
+            else:
+                tfs_arr = temp_tfs[term]
+
+            ids_arr.append(doc_id)
+            tfs_arr.append(tf_val)
+
+    # Pass 2: saring kata langka (df < min_df), hitung IDF & bobot TF-IDF,
+    # lalu akumulasikan jumlah kuadrat bobot untuk menghitung ||d|| tiap lagu.
+    doc_norm_sq = array("d", [0.0]) * num_docs
+    inverted_index = {}
+    idf_map = {}
+    total_postings = 0
+    filtered_terms = 0
+
+    for term in list(temp_ids.keys()):
+        doc_ids = temp_ids.pop(term)
+        values = temp_tfs.pop(term)
+        df_val = len(doc_ids)
+
+        # Penyaringan kata langka sesuai MIN_DF (prinsip Luhn di PRD bagian 6)
+        if df_val < min_df:
+            filtered_terms += 1
+            continue
+
+        idf_val = compute_idf(num_docs, df_val)
+        idf_map[term] = idf_val
+
+        # Ubah array TF menjadi array bobot TF-IDF di tempat agar hemat memori
+        for i in range(df_val):
+            weight = compute_tfidf(values[i], idf_val)
+            values[i] = weight
+            doc_norm_sq[doc_ids[i]] += weight * weight
+
+        inverted_index[term] = (doc_ids, values)
+        total_postings += df_val
+
+    # Panjang vektor ||d|| = akar(jumlah bobot^2) untuk setiap dokumen
+    doc_norms = array("d", (math.sqrt(sq) for sq in doc_norm_sq))
+
+    return {
+        "inverted_index": inverted_index,
+        "idf": idf_map,
+        "doc_norms": doc_norms,
+        "num_docs": num_docs,
+        "total_postings": total_postings,
+        "filtered_terms": filtered_terms,
+    }
+
+
+def save_index(index_payload, index_path=None):
+    """Menyimpan seluruh data indeks dan metadata ke file pickle (data/index.pkl)."""
+    if index_path is None:
+        index_path = config.INDEX_PATH
+
+    parent_dir = os.path.dirname(index_path)
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+
+    with open(index_path, mode="wb") as out_file:
+        pickle.dump(index_payload, out_file, protocol=pickle.HIGHEST_PROTOCOL)
+
+    return os.path.getsize(index_path)
+
+
+def format_file_size(size_bytes):
+    """Memformat ukuran file dalam byte menjadi teks yang mudah dibaca (KB/MB)."""
+    if size_bytes >= 1024 * 1024:
+        return f"{size_bytes / (1024 * 1024):.2f} MB"
+    if size_bytes >= 1024:
+        return f"{size_bytes / 1024:.2f} KB"
+    return f"{size_bytes} B"
+
+
+def print_build_summary(
+    stats,
+    index_result,
+    file_size_bytes,
+    load_elapsed,
+    index_elapsed,
+    save_elapsed,
+    total_elapsed,
+):
+    """Mencetak ringkasan lengkap hasil pembangunan indeks ke terminal."""
+    print("=== Ringkasan Pembangunan Indeks LyricSearch ===")
+    print(f"Baris CSV awal            : {stats['total_rows']:,}")
+    print(f"Dibuang (kosong/duplikat) : {stats['empty_count']:,} / {stats['duplicate_count']:,}")
+    print(f"Jumlah lagu diindeks (N)  : {index_result['num_docs']:,}")
+    print(f"Pengaturan MIN_DF         : {config.MIN_DF}")
+    print(f"Kata langka disaring      : {index_result['filtered_terms']:,}")
+    print(f"Jumlah kata unik di index : {len(index_result['inverted_index']):,}")
+    print(f"Jumlah entri (postings)   : {index_result['total_postings']:,}")
     print(
-        f"Lirik berakhir '...'      : "
-        f"{completeness_info['ends_with_ellipsis_count']:,} lagu ({ratio_pct:.2f}%)"
+        f"Waktu proses              : {total_elapsed:.2f} detik "
+        f"(muat CSV: {load_elapsed:.2f}d, preprocess+index: {index_elapsed:.2f}d, "
+        f"simpan: {save_elapsed:.2f}d)"
     )
-    print(
-        f"Panjang lirik (karakter)  : "
-        f"min={completeness_info['min_length']:,}, "
-        f"rata-rata={completeness_info['avg_length']:,.1f}, "
-        f"maks={completeness_info['max_length']:,}"
-    )
-    print()
-
-    print(f"=== {min(sample_count, len(documents))} Contoh Lagu ===")
-    for idx, doc in enumerate(documents[:sample_count], start=1):
-        lyrics = doc["lyrics"]
-        # Tampilkan bagian awal dan akhir lirik agar terlihat utuh di terminal
-        first_part = " ".join(lyrics[:160].split())
-        last_part = " ".join(lyrics[-160:].split()) if len(lyrics) > 160 else ""
-
-        print(f"{idx}. {doc['song']} - {doc['artist']} ({len(lyrics):,} karakter)")
-        print(f"   Awal  : {first_part}")
-        if last_part:
-            print(f"   Akhir : {last_part}")
-        print()
+    print(f"Lokasi file indeks        : {config.INDEX_PATH}")
+    print(f"Ukuran file indeks        : {format_file_size(file_size_bytes)}")
 
 
 def main():
-    """Menjalankan pemuatan dan pemeriksaan dataset (Tahap 1)."""
+    """Menjalankan seluruh pipeline offline untuk membangun data/index.pkl."""
+    total_start = time.perf_counter()
+
+    # 1. Muat dan bersihkan dataset CSV
+    load_start = time.perf_counter()
     documents, stats = load_documents()
-    completeness_info = check_lyrics_completeness(documents)
-    print_dataset_summary(documents, stats, completeness_info)
+    load_elapsed = time.perf_counter() - load_start
+
+    # 2. Preprocessing (streaming lewat generator) + hitung TF-IDF + bangun inverted index
+    index_start = time.perf_counter()
+    tokenized_stream = (preprocess(doc["lyrics"]) for doc in documents)
+    index_result = build_inverted_index(
+        tokenized_docs=tokenized_stream,
+        num_docs=len(documents),
+        min_df=config.MIN_DF,
+    )
+    index_elapsed = time.perf_counter() - index_start
+
+    # 3. Susun payload akhir untuk disimpan ke data/index.pkl
+    artists = [doc["artist"] for doc in documents]
+    songs = [doc["song"] for doc in documents]
+    lyrics = [doc["lyrics"] for doc in documents]
+
+    index_payload = {
+        "inverted_index": index_result["inverted_index"],
+        "idf": index_result["idf"],
+        "doc_norms": index_result["doc_norms"],
+        "num_docs": index_result["num_docs"],
+        "artists": artists,
+        "songs": songs,
+        "lyrics": lyrics,
+        "min_df": config.MIN_DF,
+    }
+
+    # 4. Simpan ke disk
+    save_start = time.perf_counter()
+    file_size_bytes = save_index(index_payload)
+    save_elapsed = time.perf_counter() - save_start
+
+    total_elapsed = time.perf_counter() - total_start
+
+    print_build_summary(
+        stats=stats,
+        index_result=index_result,
+        file_size_bytes=file_size_bytes,
+        load_elapsed=load_elapsed,
+        index_elapsed=index_elapsed,
+        save_elapsed=save_elapsed,
+        total_elapsed=total_elapsed,
+    )
 
 
 if __name__ == "__main__":
