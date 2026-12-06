@@ -1,0 +1,16 @@
+# Dataset dan file indeks berukuran besar
+data/spotify_millsongdata.csv
+data/index.pkl
+
+# Cache Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment (jika digunakan)
+venv/
+.venv/
+
+# File sistem operasi
+.DS_Store
+Thumbs.db
+
