@@ -1,13 +1,12 @@
-"""Skrip offline untuk membangun indeks pencarian LyricSearch.
+"""Skrip offline untuk membangun tiga indeks pencarian LyricSearch.
 
-Alur offline (sesuai PRD bagian 5):
+Alur offline (sesuai PRD bagian 5 & Perubahan v4):
 1. Baca CSV, buang baris dengan lirik kosong dan lirik duplikat eksak.
-2. Preprocessing setiap lirik memakai preprocessing.preprocess().
-3. Hitung TF setiap kata di setiap lagu, serta df setiap kata di korpus.
-4. Hitung IDF = log10((1 + N) / (1 + df(t))) dan bobot TF-IDF = TF * IDF.
-5. Hitung panjang vektor ||d|| = akar(jumlah bobot^2) setiap lagu.
-6. Bangun inverted index hemat memori memakai array('I') dan array('f').
-7. Simpan seluruh indeks dan metadata ke data/index.pkl.
+2. Bangun tiga inverted index memakai rumus TF-IDF dan ||d|| yang sama persis:
+   - lirik : dokumen = lirik tiap lagu (remove_stopwords=True, min_df=config.MIN_DF)
+   - judul : dokumen = judul tiap lagu (remove_stopwords=False, min_df=1)
+   - artis : dokumen = nama artis unik + jumlah lagunya (remove_stopwords=False, min_df=1)
+3. Simpan ketiga indeks beserta metadata artis, judul, dan lirik ke data/index.pkl.
 """
 
 from array import array
@@ -206,7 +205,7 @@ def build_inverted_index(tokenized_docs, num_docs, min_df=None):
 
     for doc_id, tokens in enumerate(tokenized_docs):
         total_tokens = len(tokens)
-        # Lagu dengan 0 token setelah preprocessing dilewati (||d|| tetap 0.0)
+        # Dokumen dengan 0 token setelah preprocessing dilewati (||d|| tetap 0.0)
         if total_tokens == 0:
             continue
 
@@ -227,7 +226,7 @@ def build_inverted_index(tokenized_docs, num_docs, min_df=None):
             tfs_arr.append(tf_val)
 
     # Pass 2: saring kata langka (df < min_df), hitung IDF & bobot TF-IDF,
-    # lalu akumulasikan jumlah kuadrat bobot untuk menghitung ||d|| tiap lagu.
+    # lalu akumulasikan jumlah kuadrat bobot untuk menghitung ||d|| tiap dokumen.
     doc_norm_sq = array("d", [0.0]) * num_docs
     inverted_index = {}
     idf_map = {}
@@ -239,7 +238,7 @@ def build_inverted_index(tokenized_docs, num_docs, min_df=None):
         values = temp_tfs.pop(term)
         df_val = len(doc_ids)
 
-        # Penyaringan kata langka sesuai MIN_DF (prinsip Luhn di PRD bagian 6)
+        # Penyaringan kata langka sesuai min_df (prinsip Luhn di PRD bagian 6)
         if df_val < min_df:
             filtered_terms += 1
             continue
@@ -269,6 +268,102 @@ def build_inverted_index(tokenized_docs, num_docs, min_df=None):
     }
 
 
+def collect_unique_artists(documents):
+    """Mengumpulkan nama artis unik beserta jumlah lagunya setelah pembersihan.
+
+    Mengembalikan tuple (artist_names, artist_song_counts) terurut alfabetis
+    agar urutan dokumen artis selalu konsisten.
+    """
+    counts = Counter()
+    for doc in documents:
+        artist = (doc.get("artist") or "").strip()
+        if artist:
+            counts[artist] += 1
+
+    sorted_artists = sorted(counts.items(), key=lambda item: (item[0].lower(), item[0]))
+    artist_names = [name for name, _ in sorted_artists]
+    artist_song_counts = array("I", (count for _, count in sorted_artists))
+    return artist_names, artist_song_counts
+
+
+def build_all_indexes(documents, lyrics_min_df=None):
+    """Membangun ketiga index (lirik, judul, artis) memakai satu rumus TF-IDF.
+
+    Catatan min_df:
+    - Mode lirik memakai config.MIN_DF (default 2) untuk menyaring kata langka
+      dan menghemat memori pada 57 ribu teks panjang.
+    - Mode judul dan artis memakai min_df=1 karena teksnya sangat pendek dan
+      nama artis/judul unik (df=1) tetap harus dapat ditemukan pengguna.
+    """
+    if lyrics_min_df is None:
+        lyrics_min_df = config.MIN_DF
+
+    num_songs = len(documents)
+
+    # 1. Index Lirik (remove_stopwords=True, min_df=lyrics_min_df)
+    lyrics_stream = (preprocess(doc["lyrics"], remove_stopwords=True) for doc in documents)
+    lyrics_result = build_inverted_index(
+        tokenized_docs=lyrics_stream,
+        num_docs=num_songs,
+        min_df=lyrics_min_df,
+    )
+
+    # 2. Index Judul (remove_stopwords=False, min_df=1; lagu berjudul sama dari
+    #    artis berbeda tetap menjadi dokumen terpisah sesuai PRD)
+    title_stream = (preprocess(doc["song"], remove_stopwords=False) for doc in documents)
+    title_result = build_inverted_index(
+        tokenized_docs=title_stream,
+        num_docs=num_songs,
+        min_df=1,
+    )
+
+    # 3. Index Artis (dokumen = nama artis unik, remove_stopwords=False, min_df=1)
+    artist_names, artist_song_counts = collect_unique_artists(documents)
+    artist_stream = (preprocess(name, remove_stopwords=False) for name in artist_names)
+    artist_result = build_inverted_index(
+        tokenized_docs=artist_stream,
+        num_docs=len(artist_names),
+        min_df=1,
+    )
+
+    payload = {
+        "indexes": {
+            "lirik": {
+                "inverted_index": lyrics_result["inverted_index"],
+                "idf": lyrics_result["idf"],
+                "doc_norms": lyrics_result["doc_norms"],
+                "num_docs": lyrics_result["num_docs"],
+            },
+            "judul": {
+                "inverted_index": title_result["inverted_index"],
+                "idf": title_result["idf"],
+                "doc_norms": title_result["doc_norms"],
+                "num_docs": title_result["num_docs"],
+            },
+            "artis": {
+                "inverted_index": artist_result["inverted_index"],
+                "idf": artist_result["idf"],
+                "doc_norms": artist_result["doc_norms"],
+                "num_docs": artist_result["num_docs"],
+                "artist_names": artist_names,
+                "artist_song_counts": artist_song_counts,
+            },
+        },
+        "num_docs": num_songs,
+        "artists": [doc["artist"] for doc in documents],
+        "songs": [doc["song"] for doc in documents],
+        "lyrics": [doc["lyrics"] for doc in documents],
+        "min_df": lyrics_min_df,
+    }
+
+    summary_stats = {
+        "lirik": lyrics_result,
+        "judul": title_result,
+        "artis": artist_result,
+    }
+    return payload, summary_stats
+
+
 def save_index(index_payload, index_path=None):
     """Menyimpan seluruh data indeks dan metadata ke file pickle (data/index.pkl)."""
     if index_path is None:
@@ -295,22 +390,31 @@ def format_file_size(size_bytes):
 
 def print_build_summary(
     stats,
-    index_result,
+    summary_stats,
     file_size_bytes,
     load_elapsed,
     index_elapsed,
     save_elapsed,
     total_elapsed,
 ):
-    """Mencetak ringkasan lengkap hasil pembangunan indeks ke terminal."""
+    """Mencetak ringkasan lengkap hasil pembangunan ketiga indeks ke terminal."""
     print("=== Ringkasan Pembangunan Indeks LyricSearch ===")
     print(f"Baris CSV awal            : {stats['total_rows']:,}")
     print(f"Dibuang (kosong/duplikat) : {stats['empty_count']:,} / {stats['duplicate_count']:,}")
-    print(f"Jumlah lagu diindeks (N)  : {index_result['num_docs']:,}")
-    print(f"Pengaturan MIN_DF         : {config.MIN_DF}")
-    print(f"Kata langka disaring      : {index_result['filtered_terms']:,}")
-    print(f"Jumlah kata unik di index : {len(index_result['inverted_index']):,}")
-    print(f"Jumlah entri (postings)   : {index_result['total_postings']:,}")
+    print(f"Pengaturan MIN_DF (lirik) : {config.MIN_DF}")
+    print()
+
+    print("=== Detail Tiga Indeks ===")
+    for mode_name, label in (("lirik", "Lirik"), ("judul", "Judul"), ("artis", "Artis")):
+        res = summary_stats[mode_name]
+        print(
+            f"- Mode {label:<5} : "
+            f"N = {res['num_docs']:,} dokumen | "
+            f"{len(res['inverted_index']):,} kata unik | "
+            f"{res['total_postings']:,} entri (postings)"
+        )
+    print()
+
     print(
         f"Waktu proses              : {total_elapsed:.2f} detik "
         f"(muat CSV: {load_elapsed:.2f}d, preprocess+index: {index_elapsed:.2f}d, "
@@ -321,7 +425,7 @@ def print_build_summary(
 
 
 def main():
-    """Menjalankan seluruh pipeline offline untuk membangun data/index.pkl."""
+    """Menjalankan seluruh pipeline offline untuk membangun data/index.pkl (3 mode)."""
     total_start = time.perf_counter()
 
     # 1. Muat dan bersihkan dataset CSV
@@ -329,33 +433,15 @@ def main():
     documents, stats = load_documents()
     load_elapsed = time.perf_counter() - load_start
 
-    # 2. Preprocessing (streaming lewat generator) + hitung TF-IDF + bangun inverted index
+    # 2. Bangun ketiga indeks (lirik, judul, artis) memakai rumus TF-IDF yang sama
     index_start = time.perf_counter()
-    tokenized_stream = (preprocess(doc["lyrics"]) for doc in documents)
-    index_result = build_inverted_index(
-        tokenized_docs=tokenized_stream,
-        num_docs=len(documents),
-        min_df=config.MIN_DF,
+    index_payload, summary_stats = build_all_indexes(
+        documents=documents,
+        lyrics_min_df=config.MIN_DF,
     )
     index_elapsed = time.perf_counter() - index_start
 
-    # 3. Susun payload akhir untuk disimpan ke data/index.pkl
-    artists = [doc["artist"] for doc in documents]
-    songs = [doc["song"] for doc in documents]
-    lyrics = [doc["lyrics"] for doc in documents]
-
-    index_payload = {
-        "inverted_index": index_result["inverted_index"],
-        "idf": index_result["idf"],
-        "doc_norms": index_result["doc_norms"],
-        "num_docs": index_result["num_docs"],
-        "artists": artists,
-        "songs": songs,
-        "lyrics": lyrics,
-        "min_df": config.MIN_DF,
-    }
-
-    # 4. Simpan ke disk
+    # 3. Simpan ke disk
     save_start = time.perf_counter()
     file_size_bytes = save_index(index_payload)
     save_elapsed = time.perf_counter() - save_start
@@ -364,7 +450,7 @@ def main():
 
     print_build_summary(
         stats=stats,
-        index_result=index_result,
+        summary_stats=summary_stats,
         file_size_bytes=file_size_bytes,
         load_elapsed=load_elapsed,
         index_elapsed=index_elapsed,

@@ -4,10 +4,26 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}LyricSearch{% endblock %}</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("lyricsearch-theme") === "light") {
+          document.documentElement.setAttribute("data-theme", "light");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
-  {% block content %}{% endblock %}
+  <div class="aurora" aria-hidden="true"></div>
+  <div class="page">
+    {% block content %}{% endblock %}
+  </div>
   <script src="{{ url_for('static', filename='main.js') }}" defer></script>
 </body>
 </html>

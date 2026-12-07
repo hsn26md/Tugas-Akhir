@@ -22,9 +22,11 @@ Satu jenis pengguna: siapa saja yang membuka halaman lokal. Tidak ada login, tid
 - Kotak pencarian (halaman beranda dan halaman hasil).
 - Query diproses dengan preprocessing yang sama seperti dokumen.
 - Skor relevansi (cosine similarity, 0 sampai 1) dihitung untuk setiap lagu yang memuat minimal satu kata query.
-- Hasil diurutkan dari skor tertinggi, tampil **10 teratas**. Setiap hasil menampilkan: judul lagu, artis, cuplikan lirik, skor relevansi.
+- Hasil diurutkan dari skor tertinggi, tampil **20 teratas**. Setiap hasil menampilkan: nomor urut, sampul buatan, judul lagu, artis, cuplikan lirik, skor relevansi.
 - Jumlah lagu yang cocok ditampilkan ("Sekitar N hasil") beserta waktu pencarian.
 - Pesan yang ramah untuk: hasil kosong, query kosong, query yang semuanya stopword, dan index belum dibuat.
+- Tema gelap dan terang dengan switch di navbar (pilihan tersimpan di browser). Di akhir daftar tampil keterangan "Menampilkan N hasil teratas dari M lagu yang cocok" bila hasil melebihi N.
+- Tiga mode cari: Lirik (bawaan), Judul, dan Artis, dipilih lewat kontrol segmen di bawah kotak cari (beranda) dan di navbar (halaman hasil).
 
 ### Bonus kecil (kerjakan hanya setelah semua yang wajib beres)
 - Highlight kata kunci di cuplikan lirik.
@@ -36,19 +38,15 @@ Satu jenis pengguna: siapa saja yang membuka halaman lokal. Tidak ada login, tid
 
 **Offline (dijalankan sekali: `python build_index.py`)**
 1. Baca CSV, buang baris kosong dan duplikat.
-2. Preprocessing setiap lirik: case folding, cleaning, tokenisasi, stopword removal, stemming.
-3. Hitung TF setiap kata di setiap lagu, dan df setiap kata di seluruh lagu.
-4. Hitung IDF setiap kata, lalu bobot TF-IDF setiap kata di setiap lagu.
-5. Hitung panjang vektor `||d||` setiap lagu.
-6. Bangun **inverted index**: kata -> daftar (id lagu, bobot).
-7. Simpan semua (index, `||d||`, N, metadata artis, judul, lirik) ke `data/index.pkl`.
+2. Bangun tiga index (**lirik**, **judul**, dan **artis**): preprocessing tiap dokumen (judul & artis tanpa stopword removal), hitung TF, df, IDF, bobot TF-IDF, panjang vektor `||d||`, dan **inverted index** per mode.
+3. Simpan ketiganya (index, `||d||`, N, metadata artis, judul, lirik, dan jumlah lagu per artis) di `data/index.pkl`.
 
 **Online (setiap pencarian)**
-1. Pengguna mengetik query.
-2. Query diproses dengan fungsi preprocessing yang sama.
-3. Hitung bobot TF-IDF untuk setiap kata query (memakai IDF dari korpus).
-4. Untuk setiap kata query yang ada di index, ambil daftar lagunya dan kumpulkan dot product per lagu.
-5. Hitung cosine, urutkan, ambil 10 teratas.
+1. Pengguna mengetik query dan memilih mode (`lirik`, `judul`, atau `artis`). Mode menentukan index yang dipakai.
+2. Query diproses dengan fungsi preprocessing yang sama (sesuai mode).
+3. Hitung bobot TF-IDF untuk setiap kata query (memakai IDF dari korpus mode tersebut).
+4. Untuk setiap kata query yang ada di index, ambil daftar dokumennya dan kumpulkan dot product per dokumen.
+5. Hitung cosine, urutkan, ambil 20 teratas.
 6. Tampilkan hasil.
 
 ## 6. Rumus (WAJIB sama dengan slide dosen)
@@ -71,13 +69,14 @@ Keterangan:
 - Lagu dengan 0 token setelah preprocessing tidak mendapat skor (hindari pembagian dengan nol). Query dengan `||q|| = 0` menghasilkan hasil kosong.
 - Urutan: skor menurun, kalau sama maka id lagu menaik.
 - Skor tampil sebagai angka 0 sampai 1 dengan 3 desimal (misalnya `0.482`), bukan persen.
+- Rumus yang sama dipakai untuk ketiga mode. Dokumen = lirik (mode Lirik), judul lagu (mode Judul), atau nama artis unik (mode Artis). Judul dan nama artis tidak melewati stopword removal. Mode Artis: `N` = jumlah artis unik, hasil berupa daftar artis dengan jumlah lagunya.
 
 ## 7. Halaman
 
 | Halaman | Route | Keterangan |
 |---|---|---|
-| Beranda | `GET /` | Logo, kotak cari besar di tengah, keterangan jumlah lagu yang diindeks |
-| Hasil | `GET /search?q=...` | Kotak cari di atas, daftar 10 hasil, jumlah hasil dan waktu |
+| Beranda | `GET /` | Logo, judul besar, kotak cari, piringan hitam, keterangan jumlah lagu |
+| Hasil | `GET /search?q=...&mode=lirik|judul|artis` | Navbar dengan kotak cari, header (kata yang dicari, jumlah hasil, waktu), tabel 20 hasil |
 | Error | (otomatis) | Pesan jika index belum dibuat |
 
 Detail tampilan ada di `docs/design.md`.
@@ -124,8 +123,14 @@ Urutan yang benar: D2, D1, D3, D4.
 
 **Tes 3: Preprocessing.** Contoh kalimat melewati kelima tahap dengan hasil yang bisa diperiksa mata (misalnya `"I don't love you, running!"` menjadi token tanpa stopword dan berbentuk kata dasar).
 
+**Tes 4: Preprocessing tanpa stopword.** `preprocess` dengan `remove_stopwords=False` mempertahankan kata seperti `'it'` dan `'be'`, sedangkan bawaan membuangnya.
+
+**Tes 5: Mode Judul.** Pada kumpulan judul kecil, query yang sama persis dengan satu judul menghasilkan skor `1.000` untuk judul itu dan urutan peringkat benar.
+
+**Tes 6: Mode Artis.** Mode Artis mengembalikan artis unik dengan jumlah lagu yang benar.
+
 ## 10. Di Luar Cakupan
-Akun/login, database server atau SQLite, riwayat pencarian, autocomplete, "maksud kamu...?", filter (artis/tahun), pagination, operator Boolean, evaluasi precision/recall/MAP, embedding, machine learning, LLM/RAG, crawler, hosting/deploy, aplikasi mobile, multi-bahasa. BM25 hanya jika diminta di Tahap 7.
+Akun/login, database server atau SQLite, riwayat pencarian, autocomplete, "maksud kamu...?", filter tahun, halaman detail artis, daftar lagu per artis, pagination, operator Boolean, evaluasi precision/recall/MAP, embedding, machine learning, LLM/RAG, crawler, hosting/deploy, aplikasi mobile, multi-bahasa, tampilan HP/responsif, pemutar musik atau tombol play. BM25 hanya jika diminta di Tahap 7.
 
 Kalau rubrik penilaian dosen nanti menyebut hal di luar daftar ini (misalnya evaluasi), tanyakan ke user dulu. Jangan menambah sendiri.
 
@@ -134,5 +139,5 @@ Kalau rubrik penilaian dosen nanti menyebut hal di luar daftar ini (misalnya eva
 - `python -m unittest discover tests` lulus semua.
 - Mencari "love", "broken heart", atau satu kata unik menampilkan hasil terurut dengan skor yang menurun.
 - Waktu pencarian tipikal di bawah 1 detik pada dataset penuh.
-- Tampilan rapi di desktop dan HP sesuai `docs/design.md`.
+- Tampilan rapi di desktop (lebar minimum 1024px) sesuai `docs/design.md`.
 - User bisa menjelaskan setiap rumus dan setiap tahap preprocessing di kodenya ke dosen.

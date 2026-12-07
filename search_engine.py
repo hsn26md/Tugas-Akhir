@@ -1,12 +1,16 @@
 """Mesin pencari online LyricSearch berbasis Vector Space Model & Cosine Similarity.
 
+Mendukung tiga mode pencarian menggunakan SATU logika cosine yang sama:
+- lirik (bawaan): mencari di lirik lagu (preprocessing dengan stopword removal)
+- judul         : mencari di judul lagu (preprocessing tanpa stopword removal)
+- artis         : mencari di daftar artis unik (preprocessing tanpa stopword removal)
+
 Alur online (sesuai PRD bagian 5):
 1. Potong query sesuai MAX_QUERY_LENGTH dan proses dengan preprocessing.preprocess().
-2. Hitung vektor bobot TF-IDF query (TF dari query, IDF dari korpus).
-3. Untuk setiap kata query yang ada di inverted index, kumpulkan dot product (q . d)
-   hanya pada lagu-lagu yang memuat minimal satu kata query.
-4. Hitung cosine(q, d) = (q . d) / (||q|| * ||d||).
-5. Urutkan hasil (skor menurun, jika sama maka id lagu menaik) dan ambil top_k teratas.
+2. Pilih index sesuai mode (lirik/judul/artis).
+3. Hitung vektor bobot TF-IDF query (TF dari query, IDF dari korpus mode tersebut).
+4. Kumpulkan dot product (q . d) hanya pada dokumen yang memuat minimal satu kata query.
+5. Hitung cosine(q, d) = (q . d) / (||q|| * ||d||), urutkan, dan ambil top_k teratas.
 """
 
 import heapq
@@ -18,8 +22,18 @@ from build_index import compute_tf, compute_tfidf, compute_vector_norm
 import config
 from preprocessing import preprocess
 
+VALID_MODES = ("lirik", "judul", "artis")
+
 # Cache instance engine agar pemanggilan fungsi modul search() hanya memuat index sekali
 _DEFAULT_ENGINE = None
+
+
+def normalize_mode(mode):
+    """Memastikan nilai mode valid ('lirik', 'judul', atau 'artis'); bawaan 'lirik'."""
+    cleaned = (mode or "").strip().lower()
+    if cleaned in VALID_MODES:
+        return cleaned
+    return "lirik"
 
 
 def compute_dot_product(query_vector, doc_vector):
@@ -82,7 +96,7 @@ def rank_documents(doc_scores, top_k=None):
 
     Aturan urutan (PRD bagian 6):
     - Skor menurun (tertinggi di atas)
-    - Jika skor sama persis, id lagu menaik (id lebih kecil di atas)
+    - Jika skor sama persis, id dokumen menaik (id lebih kecil di atas)
     """
     if top_k is None:
         top_k = config.TOP_K
@@ -99,13 +113,28 @@ def rank_documents(doc_scores, top_k=None):
 
 
 class SearchEngine:
-    """Mesin pencari yang menyimpan indeks di memori dan melayani query online."""
+    """Mesin pencari yang memuat seluruh indeks ke memori satu kali dan melayani query."""
 
     def __init__(self, index_data):
-        self.inverted_index = index_data["inverted_index"]
-        self.idf = index_data["idf"]
-        self.doc_norms = index_data["doc_norms"]
-        self.num_docs = index_data["num_docs"]
+        # Mendukung format baru (3 index dalam key 'indexes') sekaligus format lama
+        # (single index lirik, agar unit test lama di tests/test_formulas.py tetap jalan)
+        if "indexes" in index_data:
+            self.indexes = index_data["indexes"]
+            lirik_idx = self.indexes["lirik"]
+        else:
+            lirik_idx = {
+                "inverted_index": index_data["inverted_index"],
+                "idf": index_data["idf"],
+                "doc_norms": index_data["doc_norms"],
+                "num_docs": index_data["num_docs"],
+            }
+            self.indexes = {"lirik": lirik_idx}
+
+        # Atribut kompatibilitas merujuk ke index utama (mode lirik)
+        self.inverted_index = lirik_idx["inverted_index"]
+        self.idf = lirik_idx["idf"]
+        self.doc_norms = lirik_idx["doc_norms"]
+        self.num_docs = index_data.get("num_docs", lirik_idx["num_docs"])
         self.artists = index_data["artists"]
         self.songs = index_data["songs"]
         self.lyrics = index_data["lyrics"]
@@ -127,14 +156,17 @@ class SearchEngine:
 
         return cls(index_data)
 
-    def build_query_vector(self, query_tokens):
+    def build_query_vector(self, query_tokens, idf_map=None):
         """Menghitung vektor bobot TF-IDF query dan panjang vektornya ||q||.
 
         Aturan (PRD bagian 6):
         - TF(t, q) = f(t, q) / jumlah seluruh token di query (setelah preprocessing).
-        - IDF(t) diambil dari korpus.
+        - IDF(t) diambil dari korpus mode yang sedang aktif.
         - Kata query yang tidak ada di index diabaikan.
         """
+        if idf_map is None:
+            idf_map = self.idf
+
         total_tokens = len(query_tokens)
         if total_tokens == 0:
             return {}, 0.0
@@ -145,8 +177,8 @@ class SearchEngine:
 
         query_weights = {}
         for term, freq in term_counts.items():
-            # Abaikan kata yang tidak ada di inverted index korpus
-            idf_val = self.idf.get(term)
+            # Abaikan kata yang tidak ada di inverted index korpus mode aktif
+            idf_val = idf_map.get(term)
             if idf_val is None:
                 continue
             tf_val = compute_tf(freq, total_tokens)
@@ -155,61 +187,22 @@ class SearchEngine:
         query_norm = compute_vector_norm(query_weights.values())
         return query_weights, query_norm
 
-    def search(self, query, top_k=None):
-        """Mencari lagu yang paling relevan terhadap teks query.
+    def _score_against_index(self, query_tokens, mode_index):
+        """Menjalankan satu logika cosine similarity yang sama untuk mode apa pun.
 
-        Mengembalikan dict:
-        - query: teks query yang sudah dirapikan & dibatasi MAX_QUERY_LENGTH
-        - query_tokens: daftar token hasil preprocessing
-        - results: list of dict {'id', 'title', 'artist', 'lyrics', 'score'}
-        - total_matches: jumlah seluruh lagu yang cocok (skor > 0)
-        - elapsed_time: lama pencarian dalam detik
-        - status: 'ok', 'empty_query', 'stopwords_only', atau 'no_results'
+        Mengembalikan list pasangan (doc_id, score) untuk seluruh dokumen yang
+        memuat minimal satu kata query dan memiliki skor > 0.
         """
-        start_time = time.perf_counter()
-
-        if top_k is None:
-            top_k = config.TOP_K
-
-        # Batasi panjang query sesuai MAX_QUERY_LENGTH (PRD bagian 8)
-        raw_query = (query or "").strip()[: config.MAX_QUERY_LENGTH]
-        if not raw_query:
-            return {
-                "query": "",
-                "query_tokens": [],
-                "results": [],
-                "total_matches": 0,
-                "elapsed_time": time.perf_counter() - start_time,
-                "status": "empty_query",
-            }
-
-        # Tahap 2 (online): preprocessing query dengan fungsi yang sama seperti lirik
-        query_tokens = preprocess(raw_query)
-        if not query_tokens:
-            return {
-                "query": raw_query,
-                "query_tokens": [],
-                "results": [],
-                "total_matches": 0,
-                "elapsed_time": time.perf_counter() - start_time,
-                "status": "stopwords_only",
-            }
-
-        # Tahap 3 (online): hitung vektor bobot TF-IDF query dan ||q||
-        query_weights, query_norm = self.build_query_vector(query_tokens)
+        query_weights, query_norm = self.build_query_vector(
+            query_tokens,
+            idf_map=mode_index["idf"],
+        )
         if not query_weights or query_norm <= 0.0:
-            return {
-                "query": raw_query,
-                "query_tokens": query_tokens,
-                "results": [],
-                "total_matches": 0,
-                "elapsed_time": time.perf_counter() - start_time,
-                "status": "no_results",
-            }
+            return []
 
-        # Tahap 4 (online): kumpulkan dot product HANYA untuk lagu di inverted index
+        # Kumpulkan dot product HANYA untuk dokumen yang muncul di inverted index
         dot_products = {}
-        inverted_index = self.inverted_index
+        inverted_index = mode_index["inverted_index"]
 
         for term, q_weight in query_weights.items():
             if q_weight == 0.0:
@@ -221,8 +214,8 @@ class SearchEngine:
             for doc_id, d_weight in zip(doc_ids, doc_weights):
                 dot_products[doc_id] = dot_products.get(doc_id, 0.0) + (q_weight * d_weight)
 
-        # Tahap 5 (online): hitung cosine similarity untuk kandidat dokumen
-        doc_norms = self.doc_norms
+        # Hitung cosine similarity untuk tiap kandidat dokumen
+        doc_norms = mode_index["doc_norms"]
         scored_docs = []
         for doc_id, dot_val in dot_products.items():
             d_norm = doc_norms[doc_id]
@@ -230,23 +223,110 @@ class SearchEngine:
             if score > 0.0:
                 scored_docs.append((doc_id, score))
 
-        total_matches = len(scored_docs)
-        top_docs = rank_documents(scored_docs, top_k=top_k)
+        return scored_docs
 
-        results = [
-            {
-                "id": doc_id,
-                "title": self.songs[doc_id],
-                "artist": self.artists[doc_id],
-                "lyrics": self.lyrics[doc_id],
-                "score": score,
+    def search(self, query, mode="lirik", top_k=None):
+        """Mencari lagu atau artis yang paling relevan terhadap query sesuai mode.
+
+        Parameter:
+        - query: teks kata kunci pencarian
+        - mode: 'lirik' (bawaan), 'judul', atau 'artis' (nilai tak dikenal -> 'lirik')
+        - top_k: batas jumlah hasil teratas (default: config.TOP_K)
+
+        Mengembalikan dict:
+        - query, mode, query_tokens, results, total_matches, elapsed_time, status
+        """
+        start_time = time.perf_counter()
+
+        active_mode = normalize_mode(mode)
+        if active_mode not in self.indexes:
+            active_mode = "lirik"
+
+        if top_k is None:
+            top_k = config.TOP_K
+
+        # Batasi panjang query sesuai MAX_QUERY_LENGTH (PRD bagian 8)
+        raw_query = (query or "").strip()[: config.MAX_QUERY_LENGTH]
+        if not raw_query:
+            return {
+                "query": "",
+                "mode": active_mode,
+                "query_tokens": [],
+                "results": [],
+                "total_matches": 0,
+                "elapsed_time": time.perf_counter() - start_time,
+                "status": "empty_query",
             }
-            for doc_id, score in top_docs
-        ]
+
+        # Mode lirik memakai stopword removal; mode judul & artis melewatinya
+        use_stopword_removal = active_mode == "lirik"
+        query_tokens = preprocess(raw_query, remove_stopwords=use_stopword_removal)
+        if not query_tokens:
+            return {
+                "query": raw_query,
+                "mode": active_mode,
+                "query_tokens": [],
+                "results": [],
+                "total_matches": 0,
+                "elapsed_time": time.perf_counter() - start_time,
+                "status": "stopwords_only" if use_stopword_removal else "no_results",
+            }
+
+        mode_index = self.indexes[active_mode]
+        scored_docs = self._score_against_index(query_tokens, mode_index)
+        total_matches = len(scored_docs)
+
+        if not scored_docs:
+            return {
+                "query": raw_query,
+                "mode": active_mode,
+                "query_tokens": query_tokens,
+                "results": [],
+                "total_matches": 0,
+                "elapsed_time": time.perf_counter() - start_time,
+                "status": "no_results",
+            }
+
+        if active_mode == "artis":
+            # Mode artis: urutkan skor menurun, jika sama maka nama artis menaik
+            artist_names = mode_index["artist_names"]
+            artist_song_counts = mode_index["artist_song_counts"]
+            top_artists = heapq.nsmallest(
+                top_k,
+                scored_docs,
+                key=lambda item: (
+                    -item[1],
+                    artist_names[item[0]].lower(),
+                    artist_names[item[0]],
+                ),
+            )
+            results = [
+                {
+                    "id": artist_id,
+                    "artist": artist_names[artist_id],
+                    "song_count": int(artist_song_counts[artist_id]),
+                    "score": score,
+                }
+                for artist_id, score in top_artists
+            ]
+        else:
+            # Mode lirik & judul: urutkan skor menurun, jika sama maka id lagu menaik
+            top_docs = rank_documents(scored_docs, top_k=top_k)
+            results = [
+                {
+                    "id": doc_id,
+                    "title": self.songs[doc_id],
+                    "artist": self.artists[doc_id],
+                    "lyrics": self.lyrics[doc_id],
+                    "score": score,
+                }
+                for doc_id, score in top_docs
+            ]
 
         elapsed_time = time.perf_counter() - start_time
         return {
             "query": raw_query,
+            "mode": active_mode,
             "query_tokens": query_tokens,
             "results": results,
             "total_matches": total_matches,
@@ -263,36 +343,35 @@ def get_engine(index_path=None):
     return _DEFAULT_ENGINE
 
 
-def search(query, top_k=None):
-    """Fungsi praktis untuk mencari lagu memakai engine yang dimuat sekali."""
+def search(query, mode="lirik", top_k=None):
+    """Fungsi praktis untuk mencari lagu/artis memakai engine yang dimuat sekali."""
     engine = get_engine()
-    return engine.search(query, top_k=top_k)
+    return engine.search(query, mode=mode, top_k=top_k)
 
 
-def _print_query_demo(engine, query, top_k=5):
-    """Mencetak hasil uji pencarian satu query ke terminal."""
-    response = engine.search(query, top_k=top_k)
-    print(f"=== Query: {query!r} ===")
+def _print_query_demo(engine, query, mode="lirik", top_k=5):
+    """Mencetak hasil uji pencarian satu query pada mode tertentu ke terminal."""
+    response = engine.search(query, mode=mode, top_k=top_k)
+    print(f"=== Mode: {response['mode'].upper()} | Query: {query!r} ===")
     print(
         f"Status: {response['status']} | Token: {response['query_tokens']} | "
-        f"Cocok: {response['total_matches']:,} lagu | "
+        f"Cocok: {response['total_matches']:,} | "
         f"Waktu: {response['elapsed_time'] * 1000:.2f} ms"
     )
 
-    scores = [item["score"] for item in response["results"]]
-    if scores:
-        is_descending = all(
-            scores[i] >= scores[i + 1] for i in range(len(scores) - 1)
-        )
-        print(f"Skor terurut menurun: {'YA' if is_descending else 'TIDAK'}")
-
     for rank, item in enumerate(response["results"], start=1):
-        snippet = " ".join(item["lyrics"][:110].split())
-        print(
-            f"  {rank}. [{item['score']:.3f}] {item['title']} - {item['artist']} "
-            f"(id={item['id']})"
-        )
-        print(f"     {snippet}...")
+        if response["mode"] == "artis":
+            print(
+                f"  {rank}. [{item['score']:.3f}] {item['artist']} "
+                f"({item['song_count']} lagu)"
+            )
+        else:
+            snippet = " ".join(item["lyrics"][:90].split())
+            print(
+                f"  {rank}. [{item['score']:.3f}] {item['title']} - {item['artist']} "
+                f"(id={item['id']})"
+            )
+            print(f"     {snippet}...")
     print()
 
 
@@ -301,18 +380,14 @@ if __name__ == "__main__":
     engine = get_engine()
     load_elapsed = time.perf_counter() - load_start
     print(
-        f"Indeks dimuat: {engine.num_docs:,} lagu, "
-        f"{len(engine.inverted_index):,} kata unik "
-        f"dalam {load_elapsed:.2f} detik.\n"
+        f"Indeks dimuat dalam {load_elapsed:.2f} detik: "
+        f"lirik={engine.indexes['lirik']['num_docs']:,}, "
+        f"judul={engine.indexes['judul']['num_docs']:,}, "
+        f"artis={engine.indexes['artis']['num_docs']:,}.\n"
     )
 
-    sample_queries = [
-        "love",
-        "broken heart",
-        "bohemian",
-        "",
-        "the and is of to",
-        "xyzqwertyunknownword",
-    ]
-    for q in sample_queries:
-        _print_query_demo(engine, q, top_k=5)
+    _print_query_demo(engine, "love", mode="lirik", top_k=5)
+    _print_query_demo(engine, "broken heart", mode="lirik", top_k=5)
+    _print_query_demo(engine, "Let It Be", mode="judul", top_k=5)
+    _print_query_demo(engine, "ABBA", mode="artis", top_k=5)
+    _print_query_demo(engine, "the", mode="artis", top_k=5)

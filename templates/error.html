@@ -4,13 +4,36 @@
 {% block body_class %}page-error{% endblock %}
 
 {% block content %}
-<main class="error-main">
-  <div class="error-container">
-    <h1 class="logo-wrapper">
-      <a href="{{ url_for('home') }}" class="logo logo-home">LyricSearch</a>
-    </h1>
-    <section class="message-box glass-surface" role="alert">
-      <p class="message-error">
+<button
+  type="button"
+  class="theme-switch theme-switch-float glass"
+  aria-label="Ganti tema"
+  data-theme-toggle
+>
+  <span class="theme-knob" aria-hidden="true"></span>
+  <span class="theme-icon theme-icon-sun" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"></circle>
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+    </svg>
+  </span>
+  <span class="theme-icon theme-icon-moon" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+    </svg>
+  </span>
+</button>
+
+<main class="error-screen">
+  <div class="error-inner">
+    <a href="{{ url_for('home') }}" class="logo logo-navbar error-logo">
+      <img src="{{ url_for('static', filename='logo.svg') }}" alt="" class="logo-mark logo-mark-dark" aria-hidden="true">
+      <img src="{{ url_for('static', filename='logo-terang.svg') }}" alt="" class="logo-mark logo-mark-light" aria-hidden="true">
+      <span>LyricSearch</span>
+    </a>
+
+    <section class="state-box" role="alert">
+      <p class="state-error">
         Indeks belum dibuat. Jalankan <code>python build_index.py</code> dulu.
       </p>
     </section>

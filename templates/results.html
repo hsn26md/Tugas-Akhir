@@ -4,72 +4,197 @@
 {% block body_class %}page-results{% endblock %}
 
 {% block content %}
-<header class="navbar glass-surface">
-  <div class="navbar-inner">
-    <a href="{{ url_for('home') }}" class="logo logo-navbar">LyricSearch</a>
+<header class="navbar">
+  <a href="{{ url_for('home') }}" class="logo logo-navbar">
+    <img src="{{ url_for('static', filename='logo.svg') }}" alt="" class="logo-mark logo-mark-dark" aria-hidden="true">
+    <img src="{{ url_for('static', filename='logo-terang.svg') }}" alt="" class="logo-mark logo-mark-light" aria-hidden="true">
+    <span>LyricSearch</span>
+  </a>
 
-    <form
-      action="{{ url_for('search_page') }}"
-      method="get"
-      class="search-box search-box-navbar"
-      role="search"
-      data-search-form
+  <form
+    action="{{ url_for('search_page') }}"
+    method="get"
+    class="search search-box search-box-navbar"
+    role="search"
+    data-search-form
+  >
+    <span class="search-icon" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"></circle>
+        <path d="M20 20l-3.5-3.5"></path>
+      </svg>
+    </span>
+    <input
+      type="search"
+      name="q"
+      value="{{ query }}"
+      class="search-input"
+      placeholder="{{ mode_meta.placeholder }}"
+      aria-label="{{ mode_meta.placeholder }}"
+      maxlength="{{ max_query_length }}"
+      autocomplete="off"
+      required
     >
-      <span class="search-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="11" cy="11" r="7"></circle>
-          <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
-        </svg>
-      </span>
-      <input
-        type="search"
-        name="q"
-        value="{{ query }}"
-        class="search-input"
-        placeholder="Cari potongan lirik lagu..."
-        aria-label="Cari potongan lirik lagu"
-        maxlength="{{ max_query_length }}"
-        autocomplete="off"
-        required
-      >
-      <button type="submit" class="search-button" data-search-button>Cari</button>
-    </form>
-  </div>
+    <input type="hidden" name="mode" value="{{ mode }}">
+    <button type="submit" class="search-btn" data-search-button>Cari</button>
+  </form>
+
+  <nav class="mode-switch mode-switch-nav" aria-label="Mode pencarian">
+    {% for opt in mode_options %}
+    <a
+      href="{{ url_for('search_page', q=query, mode=opt.key) }}"
+      class="mode-option{% if opt.key == mode %} is-active{% endif %}"
+      {% if opt.key == mode %}aria-current="page"{% endif %}
+    >{{ opt.label }}</a>
+    {% endfor %}
+  </nav>
+
+  <button
+    type="button"
+    class="theme-switch theme-switch-nav"
+    aria-label="Ganti tema"
+    data-theme-toggle
+  >
+    <span class="theme-knob" aria-hidden="true"></span>
+    <span class="theme-icon theme-icon-sun" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+      </svg>
+    </span>
+    <span class="theme-icon theme-icon-moon" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+      </svg>
+    </span>
+  </button>
 </header>
 
-<main class="results-main">
+<section class="results-hero">
+  <p class="hero-label">HASIL PENCARIAN &middot; {{ mode_meta.header_badge }}</p>
+  <h1 class="hero-title">&ldquo;{{ query }}&rdquo;</h1>
   {% if status == "ok" %}
-    <p class="results-meta">
-      Sekitar {{ total_matches_formatted }} hasil ({{ elapsed_formatted }} detik)
+    {% if mode == "artis" %}
+    <p class="hero-meta">
+      {{ total_matches_formatted }} artis cocok &middot; {{ elapsed_formatted }} detik &middot; diurutkan dari relevansi tertinggi
     </p>
+    {% else %}
+    <p class="hero-meta">
+      Sekitar {{ total_matches_formatted }} lagu cocok &middot; {{ elapsed_formatted }} detik &middot; diurutkan dari relevansi tertinggi
+    </p>
+    {% endif %}
+  {% else %}
+  <p class="hero-meta">
+    0 {{ mode_meta.unit_label }} cocok &middot; {{ elapsed_formatted }} detik
+  </p>
+  {% endif %}
+</section>
 
-    <section class="results-list" aria-label="Daftar hasil pencarian">
-      {% for item in results %}
-      <article class="result-card glass-surface">
-        <h2 class="result-title">{{ item.title }}</h2>
-        <p class="result-artist">{{ item.artist }}</p>
-        <p class="result-snippet">{{ item.snippet_html }}</p>
-        <div class="score-row" aria-label="Skor relevansi {{ item.score_text }}">
-          <span class="score-label">Relevansi</span>
-          <span class="score-value">{{ item.score_text }}</span>
-          <div class="score-bar-track" aria-hidden="true">
-            <div class="score-bar-fill" style="width: {{ item.bar_width_pct }}%;"></div>
-          </div>
+<main class="results-wrap">
+  {% if status == "ok" %}
+  <section
+    class="results-table{% if mode == 'artis' %} results-table-artis{% endif %}"
+    aria-label="Sekitar {{ total_matches_formatted }} hasil"
+  >
+    {% if mode == "artis" %}
+    <div class="table-header" aria-hidden="true">
+      <span class="col-rank">#</span>
+      <span></span>
+      <span>Artis</span>
+      <span>Relevansi</span>
+    </div>
+
+    {% for item in results %}
+    <article
+      class="result-row{% if loop.first %} is-top{% endif %}"
+      style="--row-index: {{ loop.index0 if loop.index0 < 10 else 9 }};"
+    >
+      <div class="row-rank">{{ loop.index }}</div>
+
+      <div
+        class="cover"
+        style="background: linear-gradient(135deg, hsl({{ item.cover_h1 }} 75% 52%), hsl({{ item.cover_h2 }} 70% 30%));"
+        aria-hidden="true"
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/></svg>
+      </div>
+
+      <div class="song-cell">
+        <h2 class="song-title">{{ item.artist_html }}</h2>
+        <p class="song-artist">{{ item.song_count_formatted }} lagu</p>
+      </div>
+
+      <div class="score-cell" aria-label="Relevansi {{ item.score_text }}">
+        <div class="score-track" aria-hidden="true">
+          <div class="score-fill" style="width: {{ item.bar_width_pct }}%;"></div>
         </div>
-      </article>
-      {% endfor %}
-    </section>
+        <span class="score-num">{{ item.score_text }}</span>
+      </div>
+    </article>
+    {% endfor %}
+
+    {% else %}
+    <div class="table-header" aria-hidden="true">
+      <span class="col-rank">#</span>
+      <span></span>
+      <span>Lagu</span>
+      <span>{% if mode == "judul" %}Awal lirik{% else %}Cuplikan lirik{% endif %}</span>
+      <span>Relevansi</span>
+    </div>
+
+    {% for item in results %}
+    <article
+      class="result-row{% if loop.first %} is-top{% endif %}"
+      style="--row-index: {{ loop.index0 if loop.index0 < 10 else 9 }};"
+    >
+      <div class="row-rank">{{ loop.index }}</div>
+
+      <div
+        class="cover"
+        style="background: linear-gradient(135deg, hsl({{ item.cover_h1 }} 75% 52%), hsl({{ item.cover_h2 }} 70% 30%));"
+        aria-hidden="true"
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/></svg>
+      </div>
+
+      <div class="song-cell">
+        <h2 class="song-title">{{ item.title_html }}</h2>
+        <p class="song-artist">{{ item.artist }}</p>
+      </div>
+
+      <p class="song-snippet">{{ item.snippet_html }}</p>
+
+      <div class="score-cell" aria-label="Relevansi {{ item.score_text }}">
+        <div class="score-track" aria-hidden="true">
+          <div class="score-fill" style="width: {{ item.bar_width_pct }}%;"></div>
+        </div>
+        <span class="score-num">{{ item.score_text }}</span>
+      </div>
+    </article>
+    {% endfor %}
+    {% endif %}
+  </section>
+
+  {% if total_matches > results|length %}
+  <p class="results-footer">
+    Menampilkan {{ results|length }} hasil teratas dari {{ total_matches_formatted }} {{ mode_meta.unit_label }} yang cocok
+  </p>
+  {% endif %}
 
   {% elif status == "stopwords_only" %}
-    <section class="message-box glass-surface" role="status">
-      <p class="message-title">Kata yang kamu masukkan terlalu umum. Coba tambahkan kata lain.</p>
-    </section>
+  <section class="state-box" role="status">
+    <p class="state-title">Kata yang kamu masukkan terlalu umum. Coba tambahkan kata lain.</p>
+  </section>
 
   {% else %}
-    <section class="message-box glass-surface" role="status">
-      <p class="message-title">Tidak ada lagu yang cocok dengan '{{ query }}'.</p>
-      <p class="message-hint">Coba kata kunci lain, atau gunakan kata yang lebih umum.</p>
-    </section>
+  <section class="state-box" role="status">
+    {% if mode == "artis" %}
+    <p class="state-title">Tidak ada artis yang cocok dengan '{{ query }}'.</p>
+    {% else %}
+    <p class="state-title">Tidak ada lagu yang cocok dengan '{{ query }}'.</p>
+    {% endif %}
+    <p class="state-hint">Coba kata kunci lain, atau gunakan kata yang lebih umum.</p>
+  </section>
   {% endif %}
 </main>
 {% endblock %}

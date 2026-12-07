@@ -16,7 +16,7 @@ Sebelum mengerjakan apa pun, baca `docs/prd.md`, `docs/design.md`, dan `docs/pla
 - **Library yang boleh dipakai hanya dua:** `flask` (halaman web lokal) dan `nltk` (hanya daftar stopword bahasa Inggris dan `PorterStemmer`).
 - Selain itu pakai **library standar Python** saja (`csv`, `re`, `math`, `pickle`, `array`, `collections`, `heapq`, `time`, `unittest`, dll).
 - **Tidak boleh:** pandas, numpy, scikit-learn, dan library lain. Kalau merasa butuh, **tanya user dulu**.
-- Frontend: HTML (template Jinja milik Flask), CSS manual, JavaScript biasa seminimal mungkin. Tanpa React/Vue/Tailwind/Bootstrap. Tanpa font atau script dari internet (harus jalan offline).
+- Frontend: HTML (template Jinja milik Flask), CSS manual, JavaScript biasa seminimal mungkin. Yang diizinkan: switch tema (menyimpan pilihan di `localStorage`) dan perilaku kecil serupa. Gerak jarum piringan memakai CSS, bukan JavaScript. Tanpa React/Vue/Tailwind/Bootstrap. Satu-satunya sumber dari internet yang diizinkan adalah Google Fonts (Figtree) lewat tag `<link>` di `base.html`. Tidak ada script atau library dari internet. Halaman tetap harus tampil rapi tanpa internet (font cadangan sistem). Animasi memakai CSS, bukan library.
 - Lokal saja, tidak ada hosting.
 
 ## Struktur Folder
@@ -28,7 +28,8 @@ lyricsearch/
 ├── build_index.py          # dijalankan SEKALI: baca CSV, preprocessing, index, simpan
 ├── search_engine.py        # muat index, hitung skor cosine, kembalikan hasil
 ├── tests/
-│   └── test_formulas.py    # tes angka dari slide dosen
+│   ├── test_formulas.py    # tes angka dari slide dosen
+│   └── test_modes.py       # tes mode cari (lirik, judul, artis)
 ├── templates/
 │   ├── base.html
 │   ├── home.html
@@ -36,7 +37,9 @@ lyricsearch/
 │   └── error.html
 ├── static/
 │   ├── style.css
-│   └── main.js             # opsional, kecil
+│   ├── main.js             # opsional, kecil
+│   ├── logo.svg
+│   └── logo-terang.svg
 ├── data/
 │   ├── spotify_millsongdata.csv   # dataset asli, JANGAN diubah
 │   └── index.pkl                  # dibuat otomatis oleh build_index.py
@@ -66,9 +69,11 @@ Dilarang: `TfidfVectorizer` atau `cosine_similarity` dari scikit-learn, IDF vers
 5. Stemming dengan `PorterStemmer`, pakai cache dictionary (stemmer lambat, tiap kata unik cukup di-stem sekali)
 
 **Fungsi yang sama dipakai untuk lirik dan untuk query.** Jangan membuat dua versi.
+Khusus mode Judul dan Artis, tahap 4 (stopword removal) **dilewati**. Fungsi `preprocess` menerima parameter `remove_stopwords` (bawaan `True`). Tetap satu fungsi untuk semua mode.
 
 ## Aturan Kode
 - Index dibuat **offline** oleh `build_index.py`, disimpan ke `data/index.pkl`. Server Flask memuat index **satu kali saat start**. Dilarang menghitung ulang index atau melakukan preprocessing seluruh dataset di dalam request.
+- Ada tiga index (lirik, judul, artis), semuanya dimuat satu kali saat server start. Mode dipilih lewat parameter `mode`; jangan menggandakan fungsi pencarian per mode, pakai logika cosine yang sama.
 - Jalankan Flask dengan `use_reloader=False` dan `debug=False`. Kalau tidak, index terbaca dua kali dan memori boros.
 - Hitung skor hanya untuk lagu yang memuat minimal satu kata query (lewat inverted index). Dilarang melakukan loop ke seluruh 57 ribu lagu untuk setiap query.
 - Simpan index dengan struktur hemat memori (misalnya `array` dari library standar untuk daftar id dan bobot). Perhatikan ukuran, dataset ini sekitar 57 ribu lagu.
@@ -86,11 +91,13 @@ Dilarang: `TfidfVectorizer` atau `cosine_similarity` dari scikit-learn, IDF vers
 - Nama folder dan file pada struktur di atas
 
 ## Dilarang
-- Fitur di luar PRD: akun/login, database (SQLite/MySQL), riwayat pencarian, autocomplete, "maksud kamu...?", filter, pagination, operator Boolean (AND/OR/NOT), evaluasi precision/recall, embedding, machine learning, LLM/RAG, crawler, Docker, deploy.
+- Fitur di luar PRD: akun/login, database (SQLite/MySQL), riwayat pencarian, autocomplete, "maksud kamu...?", filter tahun, halaman detail artis, daftar lagu per artis, pagination, operator Boolean (AND/OR/NOT), evaluasi precision/recall, embedding, machine learning, LLM/RAG, crawler, Docker, deploy.
 - BM25, kecuali user meminta di Tahap 7 (opsional). Kalaupun dikerjakan, cosine TF-IDF tetap menjadi metode utama.
 - Mengubah desain di luar `docs/design.md` (warna, font, radius, efek).
 - Menghapus file atau data tanpa konfirmasi.
 - Mengunduh sesuatu dari internet saat aplikasi berjalan.
+- Tombol play, pemutar, sidebar, bar bawah, atau elemen palsu lain yang tampak berfungsi tapi tidak. Tampilan HP/responsif (hanya desktop, lebar minimum 1024px).
+- Menggambar ulang, mengubah, atau mengganti logo di `static/logo.svg` dan `static/logo-terang.svg`.
 
 ## Cara Menjalankan (lokal)
 ```

@@ -5,9 +5,12 @@ Tahap preprocessing dijalankan dengan urutan tetap (sesuai PRD dan AGENTS.md):
 2. Cleaning (hapus selain huruf a-z, ganti dengan spasi)
 3. Tokenisasi (pecah menjadi daftar kata berdasarkan spasi)
 4. Stopword removal (buang stopword bahasa Inggris NLTK dan token < 2 huruf)
+   - Khusus mode Judul dan Artis, stopword removal dilewati (remove_stopwords=False),
+     tetapi token < 2 huruf tetap dibuang.
 5. Stemming (ubah ke kata dasar dengan PorterStemmer memakai cache)
 
-Fungsi preprocess(text) yang sama dipakai untuk lirik lagu maupun query pencarian.
+Satu fungsi preprocess(text, remove_stopwords=True) yang sama dipakai untuk
+dokumen (lirik/judul/artis) maupun query pencarian.
 """
 
 import re
@@ -45,13 +48,20 @@ def tokenize(text):
     return text.split()
 
 
+def _filter_tokens(tokens, filter_stopwords=True):
+    """Menyaring token panjang < 2 huruf, serta stopword bila filter_stopwords=True."""
+    if filter_stopwords:
+        return [
+            token
+            for token in tokens
+            if len(token) >= 2 and token not in ENGLISH_STOPWORDS
+        ]
+    return [token for token in tokens if len(token) >= 2]
+
+
 def remove_stopwords(tokens):
     """Tahap 4: Membuang stopword bahasa Inggris dan token dengan panjang < 2 huruf."""
-    return [
-        token
-        for token in tokens
-        if len(token) >= 2 and token not in ENGLISH_STOPWORDS
-    ]
+    return _filter_tokens(tokens, filter_stopwords=True)
 
 
 def stem_tokens(tokens):
@@ -70,11 +80,14 @@ def stem_tokens(tokens):
     return stemmed
 
 
-def preprocess(text):
-    """Menjalankan seluruh 5 tahap preprocessing secara berurutan.
+def preprocess(text, remove_stopwords=True):
+    """Menjalankan seluruh tahap preprocessing secara berurutan.
 
-    Fungsi ini dipakai untuk memproses lirik lagu (offline saat build index)
-    sekaligus memproses query pengguna (online saat pencarian).
+    Parameter:
+    - text: teks input (lirik, judul, nama artis, atau query pencarian)
+    - remove_stopwords: bawaan True (mode Lirik). Set False untuk mode Judul
+      dan Artis agar kata pendek penting seperti 'the', 'it', 'be' tidak dibuang
+      (token panjang < 2 huruf tetap dibuang dan stemming tetap dijalankan).
     """
     if not text:
         return []
@@ -82,19 +95,19 @@ def preprocess(text):
     folded = case_fold(text)
     cleaned = clean_text(folded)
     tokens = tokenize(cleaned)
-    filtered = remove_stopwords(tokens)
+    filtered = _filter_tokens(tokens, filter_stopwords=remove_stopwords)
     return stem_tokens(filtered)
 
 
-def preprocess_steps(text):
-    """Menjalankan 5 tahap preprocessing dan mengembalikan hasil tiap tahap.
+def preprocess_steps(text, remove_stopwords=True):
+    """Menjalankan seluruh tahap preprocessing dan mengembalikan hasil tiap tahap.
 
     Berguna untuk menampilkan perubahan teks di setiap langkah secara transparan.
     """
     folded = case_fold(text)
     cleaned = clean_text(folded)
     tokens = tokenize(cleaned)
-    filtered = remove_stopwords(tokens)
+    filtered = _filter_tokens(tokens, filter_stopwords=remove_stopwords)
     stemmed = stem_tokens(filtered)
 
     return {

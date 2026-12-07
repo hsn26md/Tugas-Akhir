@@ -58,20 +58,45 @@ Awal tiap sesi baru, bilang ke AI:
 - [x] Kartu hasil: judul, artis, cuplikan (sekitar `SNIPPET_LENGTH` karakter di sekitar kata cocok), skor 3 desimal dengan bar
 - [x] Jumlah hasil dan waktu pencarian
 - [x] State: hasil kosong, query kosong, query hanya stopword, index belum dibuat, tombol loading
-- [x] Tampilan HP
 - [x] (Bonus kecil, setelah semua di atas beres) highlight kata kunci di cuplikan, dengan escape yang aman
 
-**Selesai kalau:** mengetik query di browser menampilkan 10 hasil terurut dengan skor, dan tampilan rapi di desktop dan HP.
+**Selesai kalau:** mengetik query di browser menampilkan 20 hasil terurut dengan skor, dan tampilan rapi di desktop.
 
 ## Tahap 6: Rapikan
-- [ ] Cek semua state (kosong, error, loading) dan tampilan di lebar HP
-- [ ] Cek performa: waktu start server, waktu pencarian pada dataset penuh, pemakaian memori
-- [ ] Cek keamanan dasar: query berisi `<script>` tampil sebagai teks biasa
-- [ ] Rapikan kode dan komentar (setiap rumus ada komentar singkat)
-- [ ] Tulis `README.md`: cara instalasi, cara menjalankan, penjelasan singkat alur dan rumus
-- [ ] Jalankan seluruh tes sekali lagi
+- [x] Cek semua state (kosong, error, loading) dan tampilan di lebar desktop
+- [x] Cek performa: waktu start server, waktu pencarian pada dataset penuh, pemakaian memori
+- [x] Cek keamanan dasar: query berisi `<script>` tampil sebagai teks biasa
+- [x] Rapikan kode dan komentar (setiap rumus ada komentar singkat)
+- [x] Tulis `README.md`: cara instalasi, cara menjalankan, penjelasan singkat alur dan rumus
+- [x] Jalankan seluruh tes sekali lagi
 
 **Selesai kalau:** semua kriteria di PRD bagian 11 terpenuhi dari awal sampai akhir tanpa error.
+
+---
+
+## Perubahan Desain v2 (lihat docs/perubahan.md)
+- [x] Bagian 0: Sinkronkan dokumen
+- [x] Bagian 1: Fondasi visual
+- [x] Bagian 2: Beranda
+- [x] Bagian 3: Halaman hasil
+- [x] Bagian 4: Animasi
+- [x] Bagian 5: Cek akhir
+
+## Perubahan Desain v3 (lihat docs/perubahan-v3.md)
+- [x] Bagian 0: Sinkronkan dokumen
+- [x] Bagian 1: Logo
+- [x] Bagian 2: Tema gelap/terang
+- [x] Bagian 3: 20 hasil
+- [x] Bagian 4: Jarum piringan
+- [x] Bagian 5: Cek akhir
+
+## Perubahan v4: Mode Cari (lihat docs/perubahan-v4.md)
+- [x] Bagian 0: Sinkronkan dokumen
+- [x] Bagian 1: Preprocessing tanpa stopword
+- [x] Bagian 2: Index judul dan artis
+- [x] Bagian 3: Pencarian per mode
+- [x] Bagian 4: Tampilan mode
+- [x] Bagian 5: Cek akhir
 
 ---
 

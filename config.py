@@ -21,7 +21,7 @@ MAX_DOCS = None
 MIN_DF = 2
 
 # Jumlah hasil pencarian teratas yang ditampilkan ke pengguna
-TOP_K = 10
+TOP_K = 20
 
 # Panjang maksimal cuplikan (snippet) lirik yang ditampilkan di setiap kartu hasil
 SNIPPET_LENGTH = 200
